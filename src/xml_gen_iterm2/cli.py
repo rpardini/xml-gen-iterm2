@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -14,14 +15,16 @@ from rich.markup import escape
 from rich.syntax import Syntax
 
 from xml_gen_iterm2 import log as logmod
-from xml_gen_iterm2.kube import discover_all, sync_overlays
+from xml_gen_iterm2.kube import KubeDiscovery, discover_all, sync_overlays
+from xml_gen_iterm2.lima import LimaDiscovery
 from xml_gen_iterm2.lima import discover_all as discover_lima
 from xml_gen_iterm2.lima import ssh_config as lima_ssh_config
 from xml_gen_iterm2.log import log
 from xml_gen_iterm2.model import Config
-from xml_gen_iterm2.parse import ConfigError, parse_file
+from xml_gen_iterm2.parse import ConfigError, parse_bytes
 from xml_gen_iterm2.render import render, to_json, walk_hosts
 from xml_gen_iterm2.tree import build_tree
+from xml_gen_iterm2.vms import sync_targets, sync_xml
 from xml_gen_iterm2.where import Detection, detect_lan, local_addresses
 
 CONFIG_NAME = "iterm2-profiles.xml"
@@ -77,6 +80,8 @@ def _write_atomic(path: Path, content: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(content)
+        if path.exists():  # mkstemp makes it 0600
+            shutil.copymode(path, tmp)
         Path(tmp).replace(path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -138,10 +143,16 @@ def main(
     log.info(f"reading [bold]{escape(_tilde(config))}[/] ({origin})")
 
     try:
-        cfg = parse_file(config)
+        xml = config.read_bytes()
+        cfg = parse_bytes(xml)
         where = _where(cfg, lan_override)
         kube = discover_all(cfg, config.resolve().parent)
         lima = discover_lima(cfg)
+        # <local machine-ref>, if this machine is that host: its VMs go into the host's <vms>, rendered from the XML
+        targets = sync_targets(cfg, lima, local_addresses())
+        new_xml = sync_xml(xml, targets)
+        if new_xml != xml:
+            cfg = parse_bytes(new_xml)
         profiles = render(cfg, where.lan_id, kube, lima)
     except ConfigError as e:
         log.error(f"[bold red]{escape(str(config))}[/]: {escape(str(e))}")
@@ -153,22 +164,43 @@ def main(
     log.info(f"{len(profiles)} profiles from {sum(1 for _ in walk_hosts(cfg))} hosts")
 
     content = to_json(profiles)
+    xml_changed = new_xml != xml
+    vms_of = escape(f"<vms> of {', '.join(map(repr, targets))}")
     if to_stdout:
+        if xml_changed:
+            log.info(f"{vms_of} changed; not written to {escape(_tilde(config))} (--stdout)")
         sys.stdout.write(content)
         return
 
     if check:
-        old = output.read_text(encoding="utf-8") if output.exists() else ""
-        if old == content:
-            log.info(f"{output} is up to date")
-            return
-        diff = "".join(difflib.unified_diff(old.splitlines(True), content.splitlines(True), str(output), "generated"))
-        console.print(Syntax(diff, "diff", theme="ansi_dark", background_color="default"))
-        log.warning(f"{output} would change")
-        sys.exit(1)
+        if xml_changed:
+            log.warning(f"{vms_of} would change in {escape(_tilde(config))}")
+        if _check_output(console, output, content) or xml_changed:
+            sys.exit(1)
+        return
 
+    if xml_changed:
+        _write_atomic(config.resolve(), new_xml.decode("utf-8"))
+        log.info(f"updated {vms_of} in [bold]{escape(_tilde(config))}[/]")
     _write_atomic(output, content)
     log.info(f"wrote [bold]{output}[/]")
+    _write_side_files(cfg, kube, lima)
+
+
+def _check_output(console: Console, output: Path, content: str) -> bool:
+    """Whether `output` would change; shows the diff if so."""
+    old = output.read_text(encoding="utf-8") if output.exists() else ""
+    if old == content:
+        log.info(f"{output} is up to date")
+        return False
+    diff = "".join(difflib.unified_diff(old.splitlines(True), content.splitlines(True), str(output), "generated"))
+    console.print(Syntax(diff, "diff", theme="ansi_dark", background_color="default"))
+    log.warning(f"{output} would change")
+    return True
+
+
+def _write_side_files(cfg: Config, kube: KubeDiscovery, lima: LimaDiscovery) -> None:
+    """The Lima ssh config and the kube overlays; only in the write path."""
     if any(loc.lima or loc.colima for loc in cfg.locals):
         ssh_config = Path(cfg.defaults.lima_ssh_config).expanduser()
         _write_atomic(ssh_config, lima_ssh_config(lima))

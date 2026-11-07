@@ -150,6 +150,58 @@
             "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y alice@100.64.0.30"
         },
         {
+            "Name": "Desktop lima dev",
+            "Guid": "2cf7793b-96be-5642-880d-70826cd67b8c",
+            "Custom Command": "Yes",
+            "Badge Text": "dev",
+            "Tags": [
+                "Home/work",
+                "workstation",
+                "lima"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -p 61235 alice@192.0.2.30"
+        },
+        {
+            "Name": "Desktop lima dev tailnet",
+            "Guid": "4926f557-8af4-59ab-ba6b-5d64952642e8",
+            "Custom Command": "Yes",
+            "Badge Text": "dev tailnet",
+            "Tags": [
+                "Home/work",
+                "workstation",
+                "lima",
+                "tailnet"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -p 61235 alice@100.64.0.30"
+        },
+        {
+            "Name": "Desktop lima dev root",
+            "Guid": "0e6613b2-1f91-57da-94a9-ba9d418be135",
+            "Custom Command": "Yes",
+            "Badge Text": "dev root",
+            "Tags": [
+                "Home/work",
+                "workstation",
+                "lima",
+                "root"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -p 61235 root@192.0.2.30"
+        },
+        {
+            "Name": "Desktop lima dev root tailnet",
+            "Guid": "25681548-970d-5d07-bdac-63703d5f784a",
+            "Custom Command": "Yes",
+            "Badge Text": "dev root tailnet",
+            "Tags": [
+                "Home/work",
+                "workstation",
+                "lima",
+                "root",
+                "tailnet"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -p 61235 root@100.64.0.30"
+        },
+        {
             "Name": "Test VM root",
             "Guid": "be42aa53-1fe2-508a-8891-a7759732ac55",
             "Custom Command": "Yes",

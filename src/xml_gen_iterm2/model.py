@@ -52,6 +52,27 @@ class SshEntry:
     name: str
 
 
+def vm_display(name: str, flavor: str) -> str:
+    """A Lima/Colima instance's name as used in profile names: Colima's `colima`/`colima-<p>` become `default`/`<p>`."""
+    if flavor != "colima":
+        return name
+    return name.removeprefix("colima-") if name != "colima" else "default"
+
+
+@dataclass(frozen=True)
+class VmEntry:
+    """A `<vm>` in a host's `<vms>`: a Lima/Colima VM whose sshd is published on the host's own addresses."""
+
+    name: str  # instance name as in `limactl list`
+    flavor: str  # "lima" or "colima"
+    user: str  # the VM's regular user; root gets a profile too
+    port: int  # on the host (Lima port forward to 0.0.0.0)
+
+    @property
+    def display(self) -> str:
+        return vm_display(self.name, self.flavor)
+
+
 @dataclass(frozen=True)
 class OciConsole:
     connection: str
@@ -106,6 +127,7 @@ class Host:
     ssh: tuple[SshEntry, ...] = ()
     serials: tuple[Serial, ...] = ()
     consoles: tuple[OciConsole, ...] = ()
+    vms: tuple[VmEntry, ...] = ()  # from `<vms>`, written by `<local machine-ref>` on that host
     hosts: tuple[Host, ...] = ()  # reached using this host as bastion
 
     @property
@@ -154,6 +176,7 @@ class Local:
     kube: tuple[str, ...] = ()  # kubeconfig paths/globs; one extra profile per context found
     lima: bool = False  # user + root ssh profiles for every running Lima VM
     colima: bool = False  # same for Colima VMs
+    machine_ref: str | None = None  # name of the <host> this machine is; its <vms> get the VMs found here
 
 
 class Kind(StrEnum):

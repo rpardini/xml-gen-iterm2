@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from xml_gen_iterm2.log import log
-from xml_gen_iterm2.model import Config
+from xml_gen_iterm2.model import Config, vm_display
 
 COLIMA_HOME = "~/.colima/_lima"
 # Host key handling as in Lima's ssh.config (the key changes whenever a VM is recreated); never multiplexed; agent and
@@ -43,6 +43,7 @@ class LimaVm:
     identity: Path  # Lima's own key, authorized for `user`
     user: str
     fixed_port: bool  # ssh.localPort set in its config; otherwise random, changing on every start
+    remote_port: int | None = None  # guest port forwarded to the Mac's 0.0.0.0 (eg. a second sshd), for other machines
 
     @property
     def alias(self) -> str:
@@ -90,6 +91,26 @@ def _fixed_port(inst: dict[str, object]) -> bool:
     return isinstance(port, int) and port > 0
 
 
+def _remote_port(inst: dict[str, object]) -> int | None:
+    """The single host port of the first `portForwards` rule on 0.0.0.0, ie. reachable from other machines."""
+    cfg = inst.get("config")
+    rules = cfg.get("portForwards") if isinstance(cfg, dict) else None
+    for rule in rules if isinstance(rules, list) else ():
+        if not isinstance(rule, dict) or rule.get("ignore") or rule.get("hostIP") != "0.0.0.0":
+            continue
+        port, span = rule.get("hostPort"), rule.get("hostPortRange")
+        if (
+            not (isinstance(port, int) and port > 0)
+            and isinstance(span, list)
+            and len(span) == 2
+            and span[0] == span[1]
+        ):
+            port = span[0]
+        if isinstance(port, int) and port > 0:
+            return port
+    return None
+
+
 def list_instances(lima_home: str | None) -> list[dict[str, object]]:
     """Instances from `limactl list --json` (one JSON object per line); [] (with a warning) when unavailable."""
     env = dict(os.environ)
@@ -125,8 +146,12 @@ def discover_flavor(flavor: str) -> tuple[LimaVm, ...]:
             else:
                 log.info(f"lima: {name} is {status} and has no fixed ssh port; skipping")
             continue
-        display = (name.removeprefix("colima-") if name != "colima" else "default") if colima else name
-        vms.append(LimaVm(name, display, flavor, address, port, Path(identity), _user(inst), _fixed_port(inst)))
+        vms.append(
+            LimaVm(
+                *(name, vm_display(name, flavor), flavor, address, port, Path(identity)),
+                *(_user(inst), _fixed_port(inst), _remote_port(inst)),
+            )
+        )
     return tuple(vms)
 
 

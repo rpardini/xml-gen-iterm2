@@ -4,8 +4,10 @@
     <defaults user="root" ssh-auth-sock="~/.gnupg/S.gpg-agent.ssh"/>
 
     <!-- plain local shell; F13 drops it down Quake-style (style defaults to quake).
-         lima/colima: user + root ssh profiles for each running VM (found with limactl) -->
-    <local name="Local" hotkey="F13" lima="true" colima="true"/>
+         lima/colima: user + root ssh profiles for each running VM (found with limactl).
+         machine-ref: this machine is the host "Desktop"; run here, its VMs published on 0.0.0.0 go into that host's
+         <vms>, so the other machines sharing this file get profiles for them too -->
+    <local name="Local" hotkey="F13" lima="true" colima="true" machine-ref="Desktop"/>
 
     <!-- subnets: the generator detects which lan you're in from your own addresses (override: the lan CLI option) -->
     <lan id="home" subnets="192.0.2.0/24 2001:db8:1::/64">
@@ -35,8 +37,12 @@
             </group>
 
             <group name="work" user="alice" tags="workstation">
-                <!-- LAN + tailnet in one go -->
-                <host name="Desktop" ip="192.0.2.30" tailnet="100.64.0.30"/>
+                <!-- LAN + tailnet in one go; <vms> is (re)written by the <local machine-ref> above, on that machine -->
+                <host name="Desktop" ip="192.0.2.30" tailnet="100.64.0.30">
+                    <vms><!-- written by xml-gen-iterm2 from limactl on this host (<local machine-ref>); don't edit -->
+                        <vm name="dev" flavor="lima" user="alice" port="61235"/>
+                    </vms>
+                </host>
                 <!-- libvirt VM bridged on the LAN: direct ssh, plus a virsh console run on its hypervisor -->
                 <host name="Test VM" ip="192.0.2.40" users="root alice" hypervisor="laptop" virsh-domain="testvm"/>
                 <!-- tailnet only, non-default port -->

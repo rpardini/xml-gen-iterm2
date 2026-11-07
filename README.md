@@ -50,7 +50,8 @@ See [`examples/example.xml`](examples/example.xml) for a working example of ever
 | `<host>`        | `name`, `ip` and/or `tailnet`, `user`/`users`, `port`, `tags`, `mac`, `wol`, `id`, `hypervisor` + `virsh-domain`, `hotkey`, `hotkey-user`, `style`, `ipv6`, `note` | one ssh profile per user × address                           |
 | `<ssh>`         | `name`, `user`, `port`                                                              | one extra ssh profile per address                            |
 | `<serial>`      | `dev`, `baud`, `user`, `args`, `name`                                               | `<target> serial via <host>`: `ssh -t host` + picocom wrapper |
-| `<local>`       | `name` (Local), `hotkey`, `style`, `tags`, `kube`, `lima`, `colima`; only directly under `<profiles>` | a plain local login-shell profile (tag `local`)              |
+| `<local>`       | `name` (Local), `hotkey`, `style`, `tags`, `kube`, `lima`, `colima`, `machine-ref`; only directly under `<profiles>` | a plain local login-shell profile (tag `local`)              |
+| `<vms>`         | none; in a `<host>`, at most one, holding `<vm name flavor user port>`; written by `<local machine-ref>` | user + root ssh profiles per VM and address                  |
 | `<oci-console>` | `connection` + `instance`, or `paste` (the raw string from OCI's web console)       | `<host> CONSOLE` (tag `ociConsole`)                          |
 
 Rules:
@@ -105,6 +106,17 @@ Rules:
     the top of `~/.ssh/config` (before any `Host *`): `Include ~/.ssh/config.d/lima`.
   - **Re-run** the generator after creating or deleting VMs, or starting random-port ones. A missing `limactl` only
     logs a warning.
+  - **From other machines:** `<local machine-ref="<host name>">` says this machine *is* that `<host>`. When the
+    generator runs here (one of the host's `ip`/`tailnet` addresses is local), it rewrites that host's `<vms>` in the
+    XML with every VM that publishes a port on the Mac's `0.0.0.0` (the first non-ignored single-port
+    `portForwards` rule with `hostIP: 0.0.0.0`, eg. a second sshd on guest `127.0.0.1:2222`). VMs without one are
+    left out. The XML is shared (Dropbox), so every machine then gets `<host> lima <vm>`, `<host> lima <vm> root`,
+    and their ` tailnet` twins (tags: the host's, `lima`, `root`, `tailnet`), reached like the host's other logins
+    with the default `ssh-opts` (your agent, not Lima's key, so the guest must authorize your keys for its user
+    too). On the host itself you get these as well as the `<local>` ones.
+    - Only the `<vms>` element is replaced (added as the host's last child if missing); the rest of the file is kept
+      byte for byte, and the file is only written when it changes, and never with `--stdout` or `--check`
+      (`--check` exits 1 if it would change). Elsewhere `<vms>` is only read: don't edit it by hand.
 - **Serial sessions** close when picocom quits normally, rather than restarting. picocom locks the port, so the
   wrapper checks for a busy device first (`fuser`), shows who holds it, and waits for Enter. It also waits for Enter
   if picocom fails, so the error stays visible. virsh consoles behave the same way: they close on Ctrl+], and wait

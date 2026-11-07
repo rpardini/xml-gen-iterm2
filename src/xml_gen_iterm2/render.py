@@ -25,6 +25,7 @@ from xml_gen_iterm2.model import (
     OciConsole,
     Profile,
     Serial,
+    VmEntry,
 )
 from xml_gen_iterm2.parse import ConfigError
 
@@ -177,6 +178,26 @@ def _virsh_profile(vm: Host, hypervisors: Hypervisors, d: Defaults) -> Profile:
     return Profile(f"{vm.name} console via {hyp[0].name}", cmd, _tags(vm, "virsh"), Kind.VIRSH, away=dim)
 
 
+def _login(
+    user: str, address: str, port: int, chain: Chain, d: Defaults, *, tailnet: bool, away: bool
+) -> tuple[str, bool]:
+    """(ssh command, likely-unreachable flag) for a login on one of a host's addresses (from `_addresses`)."""
+    if tailnet:  # reachable from anywhere, no bastions needed
+        return ssh_command(user, address, port, (), d), False
+    return ssh_command(user, address, port, chain, d), not reachable(chain, away=away)
+
+
+def _vm_entry_profiles(host: Host, vm: VmEntry, chain: Chain, d: Defaults, *, away: bool) -> Iterator[Profile]:
+    """A `<vm>`'s user and root logins; its sshd is published on the host's own addresses, at `vm.port`."""
+    for user in (vm.user, "root"):
+        label = f"{vm.display} root" if user == "root" else vm.display
+        for address, suffix, extra in _addresses(host):
+            cmd, dim = _login(user, address, vm.port, chain, d, tailnet=bool(suffix), away=away)
+            tags = _tags(host, vm.flavor, *(("root",) if user == "root" else ()), *extra)
+            name = f"{host.name} {vm.flavor} {label}{suffix}"
+            yield Profile(name, cmd, tags, Kind.LIMA, away=dim, badge=f"{label}{suffix}")
+
+
 def index_hosts(config: Config, current: str | None = None) -> dict[str, Located]:
     """Hosts with an `id`, located (chain + away) as seen from `current`."""
     return {host.id: (host, chain, away) for host, chain, away in walk_hosts(config, current) if host.id}
@@ -191,14 +212,13 @@ def host_profiles(
     hotkey = host.hotkey  # goes on the first ssh profile of hotkey_user (first address), then is used up
     for base, user, port in _ssh_targets(host):
         for address, suffix, extra in _addresses(host):
-            if suffix:  # tailnet: reachable from anywhere, no bastions needed
-                cmd, dim = ssh_command(user, address, port, (), d), False
-            else:
-                cmd, dim = ssh_command(user, address, port, chain, d), not reachable(chain, away=away)
+            cmd, dim = _login(user, address, port, chain, d, tailnet=bool(suffix), away=away)
             hk = hotkey if user == hotkey_user else None
             if hk is not None:
                 hotkey = None
             profiles.append(Profile(base + suffix, cmd, _tags(host, *extra), Kind.SSH, away=dim, hotkey=hk))
+
+    profiles.extend(p for vm in host.vms for p in _vm_entry_profiles(host, vm, chain, d, away=away))
 
     if host.wol and chain:
         raise ConfigError(f'host {host.name!r}: wol="true" on a host behind a bastion; magic packets can\'t get there')

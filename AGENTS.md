@@ -18,6 +18,8 @@ XML file. The format reference is in `README.md`, and `examples/example.xml` exe
   serial, virsh, WOL and hotkey JSON.
 - `where.py`: detects the current `<lan>` from local IPs (psutil).
 - `kube.py`: kubeconfig discovery and the overlay files in `~/.kube/iterm2/`.
+- `lima.py`: Lima/Colima discovery (`limactl list --json`) and `~/.ssh/config.d/lima`.
+- `vms.py`: `<local machine-ref>` rewrites that host's `<vms>` in the XML itself (byte-preserving splice).
 - `tree.py`: Rich tree output. `cli.py`: Click, config discovery, atomic writes.
 
 ## Invariants that are easy to break
@@ -28,7 +30,8 @@ XML file. The format reference is in `README.md`, and `examples/example.xml` exe
   they stay one quoting level.
 - **iTerm2 magic numbers** come from its source (`sources/Settings/Profiles/ITAddressBookMgr.h`, `iTermShortcut.m`).
   Verify them there with `gh api`; don't guess.
-- **`--stdout` and `--check` must have no side effects.** Kube overlays are written only in the write path.
+- **`--stdout` and `--check` must have no side effects.** Kube overlays, the Lima ssh config and the XML's `<vms>`
+  are written only in the write path.
 
 ## Privacy (this repo is public)
 - The real config is in Dropbox (`~/Library/CloudStorage/Dropbox/iterm2-profiles.xml`). Never commit it, and never

@@ -20,6 +20,7 @@ from xml_gen_iterm2.model import (
     OciConsole,
     Serial,
     SshEntry,
+    VmEntry,
     oci_connection_ok,
     oci_extract,
     oci_instance_ok,
@@ -39,7 +40,7 @@ _NS_F1_FUNCTION_KEY = 0xF704  # NSF1FunctionKey; F(n) = this + n - 1
 _MODIFIERS = {"shift": 1 << 17, "ctrl": 1 << 18, "opt": 1 << 19, "cmd": 1 << 20}
 _ATTRS: dict[str, frozenset[str]] = {
     "profiles": frozenset(),
-    "local": frozenset({"name", "hotkey", "style", "tags", "kube", "lima", "colima"}),
+    "local": frozenset({"name", "hotkey", "style", "tags", "kube", "lima", "colima", "machine-ref"}),
     "defaults": frozenset({"user", "ssh-opts", "ssh-auth-sock", "wol-cmd", "kube-overlay-dir", "lima-ssh-config"}),
     "lan": frozenset({"id", "subnets"}),
     "group": frozenset({"name", "user", "users", "port", "tags"}),
@@ -47,6 +48,8 @@ _ATTRS: dict[str, frozenset[str]] = {
     "ssh": frozenset({"name", "user", "port"}),
     "serial": frozenset({"dev", "baud", "user", "args", "name"}),
     "oci-console": frozenset({"connection", "instance", "paste", "name"}),
+    "vms": frozenset(),
+    "vm": frozenset({"name", "flavor", "user", "port"}),
 }
 
 
@@ -171,6 +174,7 @@ def _parse_local(node: _Node) -> Local:
         kube=tuple(node.attrs.get("kube", "").split()),
         lima=_bool(node, "lima"),
         colima=_bool(node, "colima"),
+        machine_ref=node.attrs.get("machine-ref", "").strip() or None,
     )
 
 
@@ -216,6 +220,24 @@ def _parse_ssh(node: _Node, host_name: str, ctx: _Ctx) -> SshEntry:
     return SshEntry(user=user, port=port, name=node.attrs.get("name", "").strip() or default_name)
 
 
+def _parse_vms(nodes: list[_Node]) -> tuple[VmEntry, ...]:
+    if len(nodes) > 1:
+        raise nodes[1].fail("only one <vms> per host")
+    out: list[VmEntry] = []
+    for vms in nodes:
+        _check(vms, frozenset({"vm"}))
+        for node in vms.children:
+            _check(node)
+            flavor = _required(node, "flavor")
+            if flavor not in {"lima", "colima"}:
+                raise node.fail(f"flavor={flavor!r} must be 'lima' or 'colima'")
+            port = _int(node, "port", 1, 65535)
+            if port is None:
+                raise node.fail("missing required attribute 'port'")
+            out.append(VmEntry(name=_required(node, "name"), flavor=flavor, user=_required(node, "user"), port=port))
+    return tuple(out)
+
+
 def _parse_oci(node: _Node) -> OciConsole:
     _check(node)
     paste = node.attrs.get("paste")
@@ -258,7 +280,7 @@ def _parse_serial(node: _Node, ctx: _Ctx) -> Serial:
 
 def _parse_host(node: _Node, ctx: _Ctx, *, leaf: bool = False) -> Host:
     """`ctx` is the enclosing group's context; nested hosts get that same context, not the parent host's."""
-    _check(node, frozenset({"ssh"}) if leaf else frozenset({"ssh", "serial", "oci-console", "host"}))
+    _check(node, frozenset({"ssh"}) if leaf else frozenset({"ssh", "serial", "oci-console", "vms", "host"}))
     name = _required(node, "name")
     own = _ctx_for(node, ctx)
     ip = node.attrs.get("ip", "").strip() or None
@@ -309,6 +331,7 @@ def _parse_host(node: _Node, ctx: _Ctx, *, leaf: bool = False) -> Host:
         ssh=tuple(_parse_ssh(c, name, own) for c in by_tag.get("ssh", [])),
         serials=tuple(_parse_serial(c, ctx) for c in by_tag.get("serial", [])),
         consoles=tuple(_parse_oci(c) for c in by_tag.get("oci-console", [])),
+        vms=_parse_vms(by_tag.get("vms", [])),
         hosts=tuple(_parse_host(c, ctx) for c in by_tag.get("host", [])),
     )
 
@@ -343,7 +366,7 @@ def _host_nodes(node: _Node) -> list[_Node]:
 
 
 def _check_refs(root: _Node) -> None:
-    """Host ids are unique across the file; `hypervisor=` must name another host's id."""
+    """Host ids are unique; `hypervisor=` must name another host's id, and `<local machine-ref=>` one host's name."""
     by_id: dict[str, _Node] = {}
     hosts = _host_nodes(root)
     for node in hosts:
@@ -361,6 +384,17 @@ def _check_refs(root: _Node) -> None:
             raise node.fail(f"hypervisor={ref!r}: no host with that id; known: {', '.join(sorted(by_id)) or 'none'}")
         if by_id[ref] is node:
             raise node.fail("a host can't be its own hypervisor")
+    for local in (c for c in root.children if c.tag == "local"):
+        ref = local.attrs.get("machine-ref", "").strip()
+        if not ref:
+            continue
+        named = [node for node in hosts if node.attrs.get("name", "").strip() == ref]
+        if len(named) != 1:
+            lines = ", ".join(str(n.line) for n in named)
+            why = f"several hosts have that name (lines {lines})" if named else "no host has that name"
+            raise local.fail(f"machine-ref={ref!r}: {why}")
+        if local.attrs.get("lima", "").strip() != "true" and local.attrs.get("colima", "").strip() != "true":
+            raise local.fail('machine-ref needs lima="true" and/or colima="true" (its VMs go into the host\'s <vms>)')
 
 
 def parse_bytes(data: bytes) -> Config:
