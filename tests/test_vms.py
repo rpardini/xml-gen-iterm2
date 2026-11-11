@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from xml_gen_iterm2.cli import main
 from xml_gen_iterm2.lima import discover_all
 from xml_gen_iterm2.model import Host, VmEntry
 from xml_gen_iterm2.parse import ConfigError, parse_bytes
-from xml_gen_iterm2.render import render, walk_hosts
+from xml_gen_iterm2.render import render, tmux_script, walk_hosts
 from xml_gen_iterm2.vms import COMMENT, splice_vms, sync_targets
 from xml_gen_iterm2.where import Address
 
@@ -142,15 +143,22 @@ def test_vm_profiles() -> None:
         "Mac lima dev tailnet",
         "Mac lima dev root",
         "Mac lima dev root tailnet",
+        "Mac lima dev tmux",
+        "Mac lima dev tmux tailnet",
         "Mac colima arm",
         "Mac colima arm tailnet",
         "Mac colima arm root",
         "Mac colima arm root tailnet",
+        "Mac colima arm tmux",
+        "Mac colima arm tmux tailnet",
     ]
     assert profiles["Mac lima dev"].command.endswith(" -p 61235 tester@192.0.2.30")
     assert profiles["Mac lima dev root tailnet"].command.endswith(" -p 61235 root@100.64.0.30")
     assert profiles["Mac lima dev root tailnet"].tags == ("work", "lima", "root", "tailnet")
     assert profiles["Mac colima arm"].badge == "arm"
+    tmux = profiles["Mac lima dev tmux tailnet"]
+    assert tmux.command.endswith(f" -t -p 61235 tester@100.64.0.30 {shlex.quote(tmux_script('dev'))}")
+    assert tmux.tags == ("work", "lima", "tmux", "tailnet") and tmux.badge == "dev tailnet\n\\(tab.tmuxWindowName)"
     away = {p.name: p for p in render(cfg, None)}
     assert away["Mac lima dev"].away and not away["Mac lima dev tailnet"].away
 

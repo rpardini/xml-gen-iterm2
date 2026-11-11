@@ -117,6 +117,7 @@ class Host:
     tailnet: str | None = None
     mac: str | None = None
     wol: bool = False  # emit "<name> WOL" profiles (needs mac + ip)
+    tmux: bool = False  # emit "<name> tmux" profiles (iTerm2 tmux integration)
     id: str | None = None  # for references from other hosts (e.g. hypervisor=)
     hypervisor: str | None = None  # id of the host running this VM under libvirt
     virsh_domain: str | None = None
@@ -188,6 +189,7 @@ class Kind(StrEnum):
     LOCAL = "local"
     KUBE = "kube"
     LIMA = "lima"
+    TMUX = "tmux"
 
 
 @dataclass(frozen=True)

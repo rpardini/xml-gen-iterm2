@@ -80,6 +80,6 @@
         </group>
     </lan>
 
-    <!-- outside any lan is fine too -->
-    <host name="Loose VPS" ip="203.0.113.5" port="2200"/>
+    <!-- outside any lan is fine too; tmux="true" adds "Loose VPS tmux" (iTerm2 tmux integration, tmux -CC) -->
+    <host name="Loose VPS" ip="203.0.113.5" port="2200" tmux="true"/>
 </profiles>

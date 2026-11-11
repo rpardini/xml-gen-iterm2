@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from collections import Counter
 from collections.abc import Iterator, Mapping
@@ -149,6 +150,28 @@ def virsh_script(domain: str) -> str:
     return f'dom={shlex.quote(domain)}; virsh console "$dom" && exit; {_PAUSE}'
 
 
+def tmux_session(name: str) -> str:
+    """A tmux session name from a host/VM name: lowercase, anything but [a-z0-9_-] (tmux rejects `.` and `:`) as `-`."""
+    return re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-") or "main"
+
+
+def tmux_script(session: str) -> str:
+    """POSIX sh run on the target: iTerm2's tmux integration (`tmux -CC`) on the most recently attached session, plus a
+    new window (an iTerm2 tab) on every attach; with no session yet, a new `session`. Pauses if tmux fails."""
+    last = 'tmux ls -F "#{session_last_attached} #{session_name}" 2>/dev/null | sort -rn | head -n 1 | cut -d " " -f 2-'
+    return (
+        f"s=$({last}); "
+        'if [ -n "$s" ]; then tmux -CC attach -t "=$s" ";" new-window && exit; '
+        f"else tmux -CC new -s {shlex.quote(session)} && exit; fi; {_PAUSE}"
+    )
+
+
+def tmux_badge(label: str) -> str:
+    """Badge for a tmux profile: `label`, then the tmux window name (iTerm2 interpolation; empty on the gateway). The
+    tmux tabs only use this profile with iTerm2's dedicated "tmux" profile off (TmuxUsesDedicatedProfile)."""
+    return f"{label}\n\\(tab.tmuxWindowName)"
+
+
 Located = tuple[Host, Chain, bool]  # host, bastion chain to it, whether its LAN is away
 Hypervisors = Mapping[str, Located]
 
@@ -179,12 +202,16 @@ def _virsh_profile(vm: Host, hypervisors: Hypervisors, d: Defaults) -> Profile:
 
 
 def _login(
-    user: str, address: str, port: int, chain: Chain, d: Defaults, *, tailnet: bool, away: bool
+    user: str, address: str, port: int, chain: Chain, d: Defaults, *, tailnet: bool, away: bool, tmux: str = ""
 ) -> tuple[str, bool]:
-    """(ssh command, likely-unreachable flag) for a login on one of a host's addresses (from `_addresses`)."""
+    """(ssh command, likely-unreachable flag) for a login on one of a host's addresses (from `_addresses`).
+    `tmux`: run `tmux_script` with that fallback session name instead of a shell."""
     if tailnet:  # reachable from anywhere, no bastions needed
-        return ssh_command(user, address, port, (), d), False
-    return ssh_command(user, address, port, chain, d), not reachable(chain, away=away)
+        chain, dim = (), False
+    else:
+        dim = not reachable(chain, away=away)
+    cmd = ssh_command(user, address, port, chain, d, tty=bool(tmux))
+    return (f"{cmd} {shlex.quote(tmux_script(tmux))}" if tmux else cmd), dim
 
 
 def _vm_entry_profiles(host: Host, vm: VmEntry, chain: Chain, d: Defaults, *, away: bool) -> Iterator[Profile]:
@@ -196,6 +223,13 @@ def _vm_entry_profiles(host: Host, vm: VmEntry, chain: Chain, d: Defaults, *, aw
             tags = _tags(host, vm.flavor, *(("root",) if user == "root" else ()), *extra)
             name = f"{host.name} {vm.flavor} {label}{suffix}"
             yield Profile(name, cmd, tags, Kind.LIMA, away=dim, badge=f"{label}{suffix}")
+    for address, suffix, extra in _addresses(host):
+        cmd, dim = _login(
+            vm.user, address, vm.port, chain, d, tailnet=bool(suffix), away=away, tmux=tmux_session(vm.name)
+        )
+        tags = _tags(host, vm.flavor, "tmux", *extra)
+        name = f"{host.name} {vm.flavor} {vm.display} tmux{suffix}"
+        yield Profile(name, cmd, tags, Kind.TMUX, away=dim, badge=tmux_badge(f"{vm.display}{suffix}"))
 
 
 def index_hosts(config: Config, current: str | None = None) -> dict[str, Located]:
@@ -217,6 +251,15 @@ def host_profiles(
             if hk is not None:
                 hotkey = None
             profiles.append(Profile(base + suffix, cmd, _tags(host, *extra), Kind.SSH, away=dim, hotkey=hk))
+    if host.tmux:
+        for base, user, port in _ssh_targets(host)[: len(host.users)]:
+            for address, suffix, extra in _addresses(host):
+                session = tmux_session(host.name)
+                cmd, dim = _login(user, address, port, chain, d, tailnet=bool(suffix), away=away, tmux=session)
+                tags = _tags(host, "tmux", *extra)
+                profiles.append(
+                    Profile(f"{base} tmux{suffix}", cmd, tags, Kind.TMUX, away=dim, badge=tmux_badge(base + suffix))
+                )
 
     profiles.extend(p for vm in host.vms for p in _vm_entry_profiles(host, vm, chain, d, away=away))
 
@@ -269,9 +312,11 @@ def walk_hosts(config: Config, current: str | None = None) -> Iterator[tuple[Hos
 def _vm_profiles(loc: Local, vm: LimaVm) -> list[Profile]:
     base = f"{loc.name} {vm.flavor} {vm.display}"
     tags = (*loc.tags, vm.flavor)
+    tmux_cmd = f"{vm.command(root=False, tty=True)} {shlex.quote(tmux_script(tmux_session(vm.name)))}"
     return [
         Profile(base, vm.command(root=False), tags, Kind.LIMA, badge=vm.display),
         Profile(f"{base} root", vm.command(root=True), (*tags, "root"), Kind.LIMA, badge=f"{vm.display} root"),
+        Profile(f"{base} tmux", tmux_cmd, (*tags, "tmux"), Kind.TMUX, badge=tmux_badge(vm.display)),
     ]
 
 
@@ -350,7 +395,8 @@ def _profile_json(p: Profile) -> dict[str, Any]:
         out |= {"Custom Command": "No", "Tags": list(p.tags)}
     else:
         out |= {"Custom Command": "Yes", "Badge Text": p.badge or p.name, "Tags": list(p.tags), "Command": p.command}
-    if p.kind in {Kind.SERIAL, Kind.VIRSH}:  # quitting the console means "done"; don't restart like the parent
+    # quitting the console (or detaching from tmux) means "done"; don't restart like the parent
+    if p.kind in {Kind.SERIAL, Kind.VIRSH, Kind.TMUX}:
         out["Close Sessions On End"] = _SESSION_END_CLOSE
     if p.hotkey is not None:
         out |= _hotkey_json(p.hotkey)

@@ -50,12 +50,20 @@ class LimaVm:
         """Host name in the ssh config; for Lima it's also the VM's own hostname (lima-<name>)."""
         return f"{self.flavor}-{self.display}"
 
-    def command(self, *, root: bool) -> str:
+    def command(self, *, root: bool, tty: bool = False) -> str:
         # The user only gets Lima's key; root also gets agent keys (eg. from ssh-import-id), so no IdentitiesOnly.
         opts = [arg for k, v in _SSH_OPTS for arg in ("-o", f"{k}={v}")]
         ident = ["-i", str(self.identity), *([] if root else ["-o", "IdentitiesOnly=yes"])]
         login = "root" if root else self.user
-        parts = ["/usr/bin/ssh", *opts, *ident, "-p", str(self.port), f"{login}@{self.address}"]
+        parts = [
+            "/usr/bin/ssh",
+            *opts,
+            *ident,
+            *(["-t"] if tty else []),
+            "-p",
+            str(self.port),
+            f"{login}@{self.address}",
+        ]
         return " ".join(shlex.quote(p) for p in parts)
 
     def ssh_config(self) -> str:

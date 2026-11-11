@@ -29,7 +29,7 @@ from xml_gen_iterm2.model import (
 _MAC_RE = re.compile(r"[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")
 
 _HOST_ATTRS = frozenset(
-    {"name", "ip", "tailnet", "user", "users", "port", "tags", "mac", "wol", "ipv6", "note"}
+    {"name", "ip", "tailnet", "user", "users", "port", "tags", "mac", "wol", "tmux", "ipv6", "note"}
     | {"id", "hypervisor", "virsh-domain", "hotkey", "hotkey-user", "style"}
 )
 
@@ -321,6 +321,7 @@ def _parse_host(node: _Node, ctx: _Ctx, *, leaf: bool = False) -> Host:
         tailnet=tailnet,
         mac=mac,
         wol=wol,
+        tmux=_bool(node, "tmux"),
         id=node.attrs.get("id", "").strip() or None,
         hypervisor=hypervisor,
         virsh_domain=virsh_domain,

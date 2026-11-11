@@ -30,6 +30,7 @@ _KIND_STYLE: dict[Kind, tuple[str, str]] = {
     Kind.LOCAL: ("💻", "bright_white"),
     Kind.KUBE: ("☸ ", "blue"),
     Kind.LIMA: ("🐮", "bright_cyan"),
+    Kind.TMUX: ("📑", "bright_green"),
 }
 
 

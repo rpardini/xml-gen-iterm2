@@ -47,11 +47,11 @@ See [`examples/example.xml`](examples/example.xml) for a working example of ever
 | `<defaults>`    | `user` (root), `ssh-opts`, `ssh-auth-sock` (used by OCI consoles), `wol-cmd`        | nothing                                                      |
 | `<lan>`         | `id`, `subnets` (space-separated CIDRs)                                             | nothing itself; drives location-aware routing (below)        |
 | `<group>`       | `name`, `user`/`users`, `port`, `tags`                                              | nested names are joined with `/` into the first tag; the other attributes are inherited |
-| `<host>`        | `name`, `ip` and/or `tailnet`, `user`/`users`, `port`, `tags`, `mac`, `wol`, `id`, `hypervisor` + `virsh-domain`, `hotkey`, `hotkey-user`, `style`, `ipv6`, `note` | one ssh profile per user × address                           |
+| `<host>`        | `name`, `ip` and/or `tailnet`, `user`/`users`, `port`, `tags`, `mac`, `wol`, `tmux`, `id`, `hypervisor` + `virsh-domain`, `hotkey`, `hotkey-user`, `style`, `ipv6`, `note` | one ssh profile per user × address                           |
 | `<ssh>`         | `name`, `user`, `port`                                                              | one extra ssh profile per address                            |
 | `<serial>`      | `dev`, `baud`, `user`, `args`, `name`                                               | `<target> serial via <host>`: `ssh -t host` + picocom wrapper |
 | `<local>`       | `name` (Local), `hotkey`, `style`, `tags`, `kube`, `lima`, `colima`, `machine-ref`; only directly under `<profiles>` | a plain local login-shell profile (tag `local`)              |
-| `<vms>`         | none; in a `<host>`, at most one, holding `<vm name flavor user port>`; written by `<local machine-ref>` | user + root ssh profiles per VM and address                  |
+| `<vms>`         | none; in a `<host>`, at most one, holding `<vm name flavor user port>`; written by `<local machine-ref>` | user, root and tmux ssh profiles per VM and address          |
 | `<oci-console>` | `connection` + `instance`, or `paste` (the raw string from OCI's web console)       | `<host> CONSOLE` (tag `ociConsole`)                          |
 
 Rules:
@@ -61,6 +61,14 @@ Rules:
   port, then connects (tag `wol`). It isn't allowed on hosts behind a bastion. A `mac` without `wol` is metadata only.
   iTerm2 doesn't run commands through your login shell, so give `wol-cmd` a full path such as
   `/opt/homebrew/bin/wakeonlan`.
+- **`tmux="true"`**: generates `<name> tmux` (per user and address, tag `tmux`) for iTerm2's tmux integration. It
+  runs `ssh -t` and then `tmux -CC` on the most recently attached tmux session, adding a new window to it (a new
+  iTerm2 tab) on every attach. With no session yet, it creates one named after the host (lowercased, eg. `my-box`).
+  Detaching closes the gateway tab instead of reattaching. Lima/Colima VMs get the same automatically (below).
+  To hide the gateway tab, use iTerm2's Settings → General → tmux → "Automatically bury the tmux client session
+  after connecting". The badge shows the host (or VM) and the tmux window name, but tmux tabs only use the
+  generated profile if "Use 'tmux' profile rather than profile of the connecting session" (on by default) is
+  unchecked there; otherwise they all share iTerm2's `tmux` profile, and get no badge.
 - **`<host>` inside `<host>`**: the parent is used as a bastion via `ProxyCommand`, and deeper nesting chains the
   bastions. A nested host inherits its enclosing *group's* users, port and tags, not the parent host's.
 - **libvirt VMs**: put `id="…"` on the hypervisor host, and `hypervisor="<that id>" virsh-domain="<domain>"` on the
@@ -86,7 +94,8 @@ Rules:
 - **Lima and Colima VMs**: `<local lima="true" colima="true">` (both default `false`) adds two ssh profiles for every
   VM, found with `limactl list --json` (Colima: `LIMA_HOME=~/.colima/_lima`, instances `colima` and
   `colima-<profile>`): `<local> lima <vm>` as the VM's normal user and `<local> lima <vm> root` (tags `local`,
-  `lima`, `root`). Colima names are `<local> colima default` / `<local> colima <profile>`.
+  `lima`, `root`), plus `<local> lima <vm> tmux` as the normal user (tag `tmux`, see `tmux="true"`; the new session
+  is named after the VM). Colima names are `<local> colima default` / `<local> colima <profile>`.
   - The ssh commands are built from `limactl list --json` (`sshAddress`, `sshLocalPort`, `IdentityFile`,
     `config.user.name`), not from Lima's ssh.config. Both forward the agent and X11 (`ForwardAgent`, `ForwardX11`,
     `ForwardX11Trusted`), and use Lima's host key handling and `ControlMaster=no`, so every profile opens a new
@@ -110,8 +119,8 @@ Rules:
     generator runs here (one of the host's `ip`/`tailnet` addresses is local), it rewrites that host's `<vms>` in the
     XML with every VM that publishes a port on the Mac's `0.0.0.0` (the first non-ignored single-port
     `portForwards` rule with `hostIP: 0.0.0.0`, eg. a second sshd on guest `127.0.0.1:2222`). VMs without one are
-    left out. The XML is shared (Dropbox), so every machine then gets `<host> lima <vm>`, `<host> lima <vm> root`,
-    and their ` tailnet` twins (tags: the host's, `lima`, `root`, `tailnet`), reached like the host's other logins
+    left out. The XML is shared (Dropbox), so every machine then gets `<host> lima <vm>`, `<host> lima <vm> root`, `<host> lima <vm> tmux`,
+    and their ` tailnet` twins (tags: the host's, `lima`, `root`, `tmux`, `tailnet`), reached like the host's other logins
     with the default `ssh-opts` (your agent, not Lima's key, so the guest must authorize your keys for its user
     too). On the host itself you get these as well as the `<local>` ones.
     - Only the `<vms>` element is replaced (added as the host's last child if missing); the rest of the file is kept

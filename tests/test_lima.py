@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 
 import pytest
 
 from xml_gen_iterm2.lima import SSH_CONFIG_HEADER, discover_all, ssh_config
+from xml_gen_iterm2.model import Kind
 from xml_gen_iterm2.parse import ConfigError, parse_bytes
-from xml_gen_iterm2.render import render
+from xml_gen_iterm2.render import render, tmux_script
 
 
 def _vm(name: str, status: str = "Running", port: int = 60022, *, fixed: bool = False) -> dict[str, object]:
@@ -54,14 +56,19 @@ def test_profiles_for_vms(fake_limactl: list[str | None]) -> None:
     assert [n for n in profiles if n != "Local"] == [
         "Local lima dev",
         "Local lima dev root",
+        "Local lima dev tmux",
         "Local lima fixed",  # stopped, but with a fixed port
         "Local lima fixed root",
+        "Local lima fixed tmux",
         "Local lima colima-bogus",
         "Local lima colima-bogus root",
+        "Local lima colima-bogus tmux",
         "Local colima default",
         "Local colima default root",
+        "Local colima default tmux",
         "Local colima arm",
         "Local colima arm root",
+        "Local colima arm tmux",
     ]
     user, root = profiles["Local lima dev"], profiles["Local lima dev root"]
     assert user.command.endswith(" -o IdentitiesOnly=yes -p 61235 tester@127.0.0.1")
@@ -71,6 +78,14 @@ def test_profiles_for_vms(fake_limactl: list[str | None]) -> None:
         assert "-F" not in words and "ControlMaster=no" in words and "ControlPath=none" in words
         assert {"ForwardAgent=yes", "ForwardX11=yes", "ForwardX11Trusted=yes"} <= set(words)
     assert "root" in root.tags and "root" not in user.tags and "lima" in user.tags
+    tmux = profiles["Local lima dev tmux"]
+    assert (
+        tmux.kind is Kind.TMUX
+        and tmux.tags == ("local", "lima", "tmux")
+        and tmux.badge == "dev\n\\(tab.tmuxWindowName)"
+    )
+    assert tmux.command == f"{user.command.replace(' -p ', ' -t -p ')} {shlex.quote(tmux_script('dev'))}"
+    assert "tmux -CC new -s colima &&" in profiles["Local colima default tmux"].command  # = its hostname
 
 
 def test_ssh_config(fake_limactl: list[str | None]) -> None:

@@ -8,7 +8,7 @@ import pytest
 
 from xml_gen_iterm2.model import Kind, Profile, Serial
 from xml_gen_iterm2.parse import ConfigError, parse_bytes, parse_file
-from xml_gen_iterm2.render import bash_c, picocom_script, render, to_json, virsh_script
+from xml_gen_iterm2.render import bash_c, picocom_script, render, tmux_script, tmux_session, to_json, virsh_script
 
 from conftest import EXAMPLE, EXPECTED
 
@@ -268,3 +268,29 @@ def test_hotkey_and_local_json() -> None:
     host = doc["h"]
     assert host["HotKey Key Code"] == 111
     assert "Window Type" not in host  # style="window": keep the default window
+
+
+def test_tmux_profiles_per_user_and_address() -> None:
+    p = _render(
+        '<host name="gw" ip="10.0.0.1"><host name="My Box.lan" ip="10.0.1.2" tailnet="100.64.0.2" users="root human"'
+        ' tmux="true" port="2222"><ssh name="extra" user="x"/></host></host>'
+    )
+    tmux = [n for n in p if "tmux" in n]
+    assert tmux == ["My Box.lan root tmux", "My Box.lan root tmux tailnet", "My Box.lan human tmux",
+                    "My Box.lan human tmux tailnet"]  # fmt: skip
+    lan, tail = p["My Box.lan human tmux"], p["My Box.lan human tmux tailnet"]
+    assert lan.kind is Kind.TMUX and lan.tags == ("tmux",) and tail.tags == ("tmux", "tailnet")
+    assert "ProxyCommand" in lan.command and "ProxyCommand" not in tail.command
+    assert tail.command == f"ssh -q -t -p 2222 human@100.64.0.2 {shlex.quote(tmux_script('my-box-lan'))}"
+    doc = {x["Name"]: x for x in json.loads(to_json(list(p.values())))["Profiles"]}
+    assert doc["My Box.lan human tmux"]["Close Sessions On End"] == 1  # detaching closes, never re-attaches
+    assert not [n for n in _render('<host name="h" ip="1.1.1.1"/>') if "tmux" in n]
+
+
+def test_tmux_script() -> None:
+    script = tmux_script("dev")
+    assert script.startswith('s=$(tmux ls -F "#{session_last_attached} #{session_name}" 2>/dev/null | sort -rn')
+    assert 'then tmux -CC attach -t "=$s" ";" new-window && exit; else tmux -CC new -s dev && exit; fi;' in script
+    assert script.endswith("read -r _")
+    assert "'" not in script  # stays a single, readable level of quoting in the iTerm2 command
+    assert tmux_session("Armbian Trixie.linuxdev") == "armbian-trixie-linuxdev" and tmux_session("..") == "main"

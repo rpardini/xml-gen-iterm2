@@ -202,6 +202,35 @@
             "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -p 61235 root@100.64.0.30"
         },
         {
+            "Name": "Desktop lima dev tmux",
+            "Guid": "f3aa8433-ebb9-574c-b2fc-7d481b2c35ee",
+            "Custom Command": "Yes",
+            "Badge Text": "dev\n\\(tab.tmuxWindowName)",
+            "Tags": [
+                "Home/work",
+                "workstation",
+                "lima",
+                "tmux"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -t -p 61235 alice@192.0.2.30 's=$(tmux ls -F \"#{session_last_attached} #{session_name}\" 2>/dev/null | sort -rn | head -n 1 | cut -d \" \" -f 2-); if [ -n \"$s\" ]; then tmux -CC attach -t \"=$s\" \";\" new-window && exit; else tmux -CC new -s dev && exit; fi; printf \"\\nPress Enter to close... \"; read -r _'",
+            "Close Sessions On End": 1
+        },
+        {
+            "Name": "Desktop lima dev tmux tailnet",
+            "Guid": "bcfa69b6-1a8b-5d0b-aa84-b7f306276ec8",
+            "Custom Command": "Yes",
+            "Badge Text": "dev tailnet\n\\(tab.tmuxWindowName)",
+            "Tags": [
+                "Home/work",
+                "workstation",
+                "lima",
+                "tmux",
+                "tailnet"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -t -p 61235 alice@100.64.0.30 's=$(tmux ls -F \"#{session_last_attached} #{session_name}\" 2>/dev/null | sort -rn | head -n 1 | cut -d \" \" -f 2-); if [ -n \"$s\" ]; then tmux -CC attach -t \"=$s\" \";\" new-window && exit; else tmux -CC new -s dev && exit; fi; printf \"\\nPress Enter to close... \"; read -r _'",
+            "Close Sessions On End": 1
+        },
+        {
             "Name": "Test VM root",
             "Guid": "be42aa53-1fe2-508a-8891-a7759732ac55",
             "Custom Command": "Yes",
@@ -359,6 +388,17 @@
             "Badge Text": "Loose VPS",
             "Tags": [],
             "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -p 2200 root@203.0.113.5"
+        },
+        {
+            "Name": "Loose VPS tmux",
+            "Guid": "9f4d4468-2f06-5f6e-bf89-4b8e5167e28f",
+            "Custom Command": "Yes",
+            "Badge Text": "Loose VPS\n\\(tab.tmuxWindowName)",
+            "Tags": [
+                "tmux"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -t -p 2200 root@203.0.113.5 's=$(tmux ls -F \"#{session_last_attached} #{session_name}\" 2>/dev/null | sort -rn | head -n 1 | cut -d \" \" -f 2-); if [ -n \"$s\" ]; then tmux -CC attach -t \"=$s\" \";\" new-window && exit; else tmux -CC new -s loose-vps && exit; fi; printf \"\\nPress Enter to close... \"; read -r _'",
+            "Close Sessions On End": 1
         },
         {
             "Name": "Local",
