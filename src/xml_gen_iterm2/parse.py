@@ -46,7 +46,9 @@ _ATTRS: dict[str, frozenset[str]] = {
     "group": frozenset({"name", "user", "users", "port", "tags"}),
     "host": _HOST_ATTRS,
     "ssh": frozenset({"name", "user", "port"}),
-    "serial": frozenset({"dev", "baud", "user", "args", "name"}),
+    "serial": frozenset({"dev", "port", "baud", "user", "args", "name"}),
+    "usb": frozenset({"controller"}),
+    "hub": frozenset({"port", "name"}),
     "oci-console": frozenset({"connection", "instance", "paste", "name"}),
     "vms": frozenset(),
     "vm": frozenset({"name", "flavor", "user", "port"}),
@@ -65,7 +67,7 @@ class _Node:
     children: list[_Node] = field(default_factory=list)
 
     def where(self) -> str:
-        label = self.attrs.get("name") or self.attrs.get("id") or self.attrs.get("dev")
+        label = self.attrs.get("name") or self.attrs.get("id") or self.attrs.get("dev") or self.attrs.get("controller")
         return f"<{self.tag}{f' {label!r}' if label else ''}> (line {self.line})"
 
     def fail(self, msg: str) -> ConfigError:
@@ -257,8 +259,52 @@ def _parse_oci(node: _Node) -> OciConsole:
     return OciConsole(connection=connection, instance=instance, name=node.attrs.get("name", "").strip() or None)
 
 
-def _parse_serial(node: _Node, ctx: _Ctx) -> Serial:
+_BY_PATH = "/dev/serial/by-path/"
+_USB_PORT_MAX = 255
+
+
+def _parse_usb(node: _Node, ctx: _Ctx) -> list[Serial]:
+    """`<usb controller>` + nested `<hub port>`s: each `<serial port>` gets its by-path `dev` composed from the chain.
+
+    The by-path name is `platform-<controller>-usb-0:<root port>.<hub port>...:1.0-port0` (udev's path_id); the
+    fixed `:1.0-port0` is interface 0 / first UART, i.e. any single-port adapter.
+    """
+    controller = _required(node, "controller")
+    if not node.children:
+        raise node.fail("empty; put <hub port> and/or <serial port> inside")
+
+    def walk(parent: _Node, ports: tuple[int, ...]) -> list[Serial]:
+        _check(parent, frozenset({"hub", "serial"}))
+        seen: dict[int, _Node] = {}
+        out: list[Serial] = []
+        for child in parent.children:
+            port = _int(child, "port", 1, _USB_PORT_MAX)
+            if port is None:
+                raise child.fail(f"missing required attribute 'port' (inside <{parent.tag}>)")
+            if port in seen:
+                raise child.fail(f"port {port} already used at line {seen[port].line}")
+            seen[port] = child
+            chain = (*ports, port)
+            if child.tag == "hub":
+                if not child.children:
+                    raise child.fail("empty hub; put <hub port> and/or <serial port> inside")
+                out.extend(walk(child, chain))
+            else:
+                if "dev" in child.attrs:
+                    raise child.fail(f"'dev' isn't allowed inside <{parent.tag}>; it's built from the ports")
+                path = ".".join(str(p) for p in chain)
+                out.append(_parse_serial(child, ctx, dev=f"{_BY_PATH}{controller}-usb-0:{path}:1.0-port0"))
+        return out
+
+    return walk(node, ())
+
+
+def _parse_serial(node: _Node, ctx: _Ctx, *, dev: str | None = None) -> Serial:
     _check(node, frozenset({"host"}))
+    if dev is None:
+        if "port" in node.attrs:
+            raise node.fail("'port' only goes on a <serial> inside <usb> or <hub>; use 'dev' here")
+        dev = _required(node, "dev")
     if len(node.children) > 1:
         raise node.fail("can wrap at most one <host> (the board on the other end of the cable)")
     baud = _int(node, "baud", 50, 20_000_000)
@@ -269,7 +315,7 @@ def _parse_serial(node: _Node, ctx: _Ctx) -> Serial:
     if name is None and target is None:
         raise node.fail("needs either a 'name' or a nested <host> for the target board")
     return Serial(
-        dev=_required(node, "dev"),
+        dev=dev,
         baud=baud,
         user=node.attrs.get("user", "").strip() or None,
         args=node.attrs.get("args", "").strip() or None,
@@ -278,9 +324,25 @@ def _parse_serial(node: _Node, ctx: _Ctx) -> Serial:
     )
 
 
+def _parse_serials(host: _Node, ctx: _Ctx) -> tuple[Serial, ...]:
+    """Direct `<serial dev>`s and those under `<usb>`, in document order."""
+    out: list[Serial] = []
+    controllers: dict[str, _Node] = {}
+    for child in host.children:
+        if child.tag == "serial":
+            out.append(_parse_serial(child, ctx))
+        elif child.tag == "usb":
+            controller = child.attrs.get("controller", "").strip()
+            if controller in controllers:
+                raise child.fail(f"controller already described at line {controllers[controller].line}; merge them")
+            controllers[controller] = child
+            out.extend(_parse_usb(child, ctx))
+    return tuple(out)
+
+
 def _parse_host(node: _Node, ctx: _Ctx, *, leaf: bool = False) -> Host:
     """`ctx` is the enclosing group's context; nested hosts get that same context, not the parent host's."""
-    _check(node, frozenset({"ssh"}) if leaf else frozenset({"ssh", "serial", "oci-console", "vms", "host"}))
+    _check(node, frozenset({"ssh"}) if leaf else frozenset({"ssh", "serial", "usb", "oci-console", "vms", "host"}))
     name = _required(node, "name")
     own = _ctx_for(node, ctx)
     ip = node.attrs.get("ip", "").strip() or None
@@ -330,7 +392,7 @@ def _parse_host(node: _Node, ctx: _Ctx, *, leaf: bool = False) -> Host:
         ipv6=node.attrs.get("ipv6", "").strip() or None,
         note=node.attrs.get("note", "").strip() or None,
         ssh=tuple(_parse_ssh(c, name, own) for c in by_tag.get("ssh", [])),
-        serials=tuple(_parse_serial(c, ctx) for c in by_tag.get("serial", [])),
+        serials=_parse_serials(node, ctx),
         consoles=tuple(_parse_oci(c) for c in by_tag.get("oci-console", [])),
         vms=_parse_vms(by_tag.get("vms", [])),
         hosts=tuple(_parse_host(c, ctx) for c in by_tag.get("host", [])),

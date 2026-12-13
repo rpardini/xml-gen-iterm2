@@ -49,7 +49,8 @@ See [`examples/example.xml`](examples/example.xml) for a working example of ever
 | `<group>`       | `name`, `user`/`users`, `port`, `tags`                                              | nested names are joined with `/` into the first tag; the other attributes are inherited |
 | `<host>`        | `name`, `ip` and/or `tailnet`, `user`/`users`, `port`, `tags`, `mac`, `wol`, `tmux`, `id`, `hypervisor` + `virsh-domain`, `hotkey`, `hotkey-user`, `style`, `ipv6`, `note` | one ssh profile per user × address                           |
 | `<ssh>`         | `name`, `user`, `port`                                                              | one extra ssh profile per address                            |
-| `<serial>`      | `dev`, `baud`, `user`, `args`, `name`                                               | `<target> serial via <host>`: `ssh -t host` + picocom wrapper |
+| `<serial>`      | `dev` (or `port` inside `<usb>`/`<hub>`), `baud`, `user`, `args`, `name`            | `<target> serial via <host>`: `ssh -t host` + picocom wrapper |
+| `<usb>`, `<hub>` | `<usb controller>` in a `<host>`; `<hub port name>` nested to any depth            | nothing itself; builds the by-path `dev` of the `<serial port>`s inside |
 | `<local>`       | `name` (Local), `hotkey`, `style`, `tags`, `kube`, `lima`, `colima`, `machine-ref`; only directly under `<profiles>` | a plain local login-shell profile (tag `local`)              |
 | `<vms>`         | none; in a `<host>`, at most one, holding `<vm name flavor user port>`; written by `<local machine-ref>` | user, root and tmux ssh profiles per VM and address          |
 | `<oci-console>` | `connection` + `instance`, or `paste` (the raw string from OCI's web console)       | `<host> CONSOLE` (tag `ociConsole`)                          |
@@ -133,6 +134,12 @@ Rules:
 - **`<serial>`**: this is the console of *another* board, cabled to this host's USB-serial adapter. picocom runs on this
   host. The serial node wraps the target board's `<host>`, which gets its own ssh profiles and can't nest further. A
   board without network uses `name=` instead.
+- **USB hubs**: rather than repeating long `/dev/serial/by-path/...` paths, describe the USB tree once. `<usb
+  controller="platform-xhci-hcd.1.auto">` holds `<hub port="N">`s (nested to any depth) and `<serial port="N">`s,
+  and each serial's dev becomes `/dev/serial/by-path/<controller>-usb-0:<port.port...>:1.0-port0`. So
+  `<usb controller="C"><hub port="2"><serial port="3" .../></hub></usb>` is `C-usb-0:2.3:1.0-port0`. A port can be
+  used only once per hub. Read the controller and ports off `ls /dev/serial/by-path/` on the host. Multi-UART
+  adapters (other than `:1.0-port0`) and `by-id` paths still use `dev=`.
 - **GUIDs**: a uuid5 of the profile name, so they stay stable when you reorder entries. Duplicate names are an error.
 - `ipv6` and `note` are metadata only.
 

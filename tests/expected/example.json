@@ -96,6 +96,42 @@
             "Close Sessions On End": 1
         },
         {
+            "Name": "Rock 5B serial via Laptop",
+            "Guid": "227a111e-2dcd-5dbd-a7a3-22fbe347e534",
+            "Custom Command": "Yes",
+            "Badge Text": "Rock 5B serial via Laptop",
+            "Tags": [
+                "Home/bench",
+                "serial"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -t root@192.0.2.19 'dev=/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.4.2:1.0-port0; pids=$(fuser \"$dev\" 2>/dev/null); if [ -n \"$pids\" ]; then echo \"$dev is in use by:\"; ps -fp $pids 2>/dev/null || echo \"PIDs:$pids\"; else picocom -b 1500000 \"$dev\" && exit; fi; printf \"\\nPress Enter to close... \"; read -r _'",
+            "Close Sessions On End": 1
+        },
+        {
+            "Name": "ODROID HC4 serial via Laptop",
+            "Guid": "4b08e4e4-60e3-53b6-ab4f-f547758a010e",
+            "Custom Command": "Yes",
+            "Badge Text": "ODROID HC4 serial via Laptop",
+            "Tags": [
+                "Home/bench",
+                "serial"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -t root@192.0.2.19 'dev=/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.4.3:1.0-port0; pids=$(fuser \"$dev\" 2>/dev/null); if [ -n \"$pids\" ]; then echo \"$dev is in use by:\"; ps -fp $pids 2>/dev/null || echo \"PIDs:$pids\"; else picocom -b 115200 \"$dev\" && exit; fi; printf \"\\nPress Enter to close... \"; read -r _'",
+            "Close Sessions On End": 1
+        },
+        {
+            "Name": "Radxa NIO serial via Laptop",
+            "Guid": "6b55b9cf-3c02-5aaf-8767-c45688f41b3e",
+            "Custom Command": "Yes",
+            "Badge Text": "Radxa NIO serial via Laptop",
+            "Tags": [
+                "Home/bench",
+                "serial"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y -t root@192.0.2.19 'dev=/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:2:1.0-port0; pids=$(fuser \"$dev\" 2>/dev/null); if [ -n \"$pids\" ]; then echo \"$dev is in use by:\"; ps -fp $pids 2>/dev/null || echo \"PIDs:$pids\"; else picocom -b 921600 \"$dev\" && exit; fi; printf \"\\nPress Enter to close... \"; read -r _'",
+            "Close Sessions On End": 1
+        },
+        {
             "Name": "RPi4",
             "Guid": "2c623998-c9c4-573d-bd60-8b0b6e51b86a",
             "Custom Command": "Yes",
@@ -105,6 +141,16 @@
                 "vmtest"
             ],
             "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y root@192.0.2.20"
+        },
+        {
+            "Name": "ODROID HC4",
+            "Guid": "8e0ec53a-0ac4-5633-b0a1-170c60fa850c",
+            "Custom Command": "Yes",
+            "Badge Text": "ODROID HC4",
+            "Tags": [
+                "Home/bench"
+            ],
+            "Command": "ssh -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -A -X -Y root@192.0.2.21"
         },
         {
             "Name": "VM in Laptop",

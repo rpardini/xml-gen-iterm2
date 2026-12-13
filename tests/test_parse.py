@@ -103,6 +103,36 @@ def test_oci_paste_extracts_ocids() -> None:
             "</serial></host>",
             "at most one",
         ),
+        ('<host name="h" ip="1"><usb/></host>', "'controller'"),
+        ('<host name="h" ip="1"><usb controller="c"/></host>', "empty; put"),
+        ('<host name="h" ip="1"><usb controller="c"><hub port="1"/></usb></host>', "empty hub"),
+        ('<host name="h" ip="1"><usb controller="c"><serial baud="9600" name="x"/></usb></host>', "'port'"),
+        (
+            '<host name="h" ip="1"><usb controller="c"><hub port="0">'
+            '<serial port="1" baud="9600" name="x"/></hub></usb></host>',
+            "out of range",
+        ),
+        (
+            '<host name="h" ip="1"><usb controller="c"><serial port="1" baud="9600" name="x"/>'
+            '<hub port="1"><serial port="1" baud="9600" name="y"/></hub></usb></host>',
+            "port 1 already used",
+        ),
+        (
+            '<host name="h" ip="1"><usb controller="c"><serial port="1" dev="/d" baud="9600" name="x"/></usb></host>',
+            "'dev' isn't allowed",
+        ),
+        ('<host name="h" ip="1"><serial port="1" dev="/d" baud="9600" name="x"/></host>', "'port' only goes"),
+        (
+            '<host name="h" ip="1"><usb controller="c"><serial port="1" baud="9600" name="x"/></usb>'
+            '<usb controller="c"><serial port="2" baud="9600" name="y"/></usb></host>',
+            "controller already described",
+        ),
+        (
+            '<host name="h" ip="1"><serial dev="/d" baud="9600"><host name="t" ip="2">'
+            '<usb controller="c"><serial port="1" baud="9600" name="x"/></usb></host></serial></host>',
+            "not allowed inside <host>",
+        ),
+        ('<host name="h" ip="1"><usb controller="c"><ssh name="x"/></usb></host>', "not allowed inside <usb>"),
         ('<host name="h" ip="1"><oci-console connection="x" instance="y"/></host>', "bad console connection"),
         ('<lan id="a"/><lan id="a"/>', "duplicate lan id"),
         ('<lan id="a" subnets="10.0.0.0/33"/>', "bad subnet"),
@@ -158,3 +188,29 @@ def test_locals() -> None:
     assert [(loc.name, loc.tags) for loc in cfg.locals] == [("Local", ("local",)), ("Work", ("local", "w"))]
     assert cfg.locals[1].hotkey is not None
     assert cfg.locals[1].hotkey.style == "window"
+
+
+def test_usb_hubs_compose_by_path_devs_in_document_order() -> None:
+    cfg = parse_bytes(
+        _xml(
+            '<host name="h" ip="10.0.0.1">'
+            '<serial dev="/dev/ttyS3" baud="115200" name="first"/>'
+            '<usb controller="platform-xhci-hcd.1.auto">'
+            '<hub port="2" name="uGreen"><hub port="2"><serial port="1" baud="1500000" name="deep"/></hub>'
+            '<serial port="3" baud="1500000"><host name="board" ip="10.0.0.2"/></serial></hub>'
+            '<serial port="1" baud="9600" name="root"/>'
+            "</usb>"
+            '<serial dev="/dev/ttyS5" baud="115200" name="last"/>'
+            "</host>"
+        )
+    )
+    host = cfg.lans[0].children[0]
+    assert isinstance(host, Host)
+    by = "/dev/serial/by-path/platform-xhci-hcd.1.auto-usb-0:"
+    assert [(s.target_name, s.dev) for s in host.serials] == [
+        ("first", "/dev/ttyS3"),
+        ("deep", f"{by}2.2.1:1.0-port0"),
+        ("board", f"{by}2.3:1.0-port0"),
+        ("root", f"{by}1:1.0-port0"),
+        ("last", "/dev/ttyS5"),
+    ]

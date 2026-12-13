@@ -28,6 +28,19 @@
                     </serial>
                     <!-- board with no network at all -->
                     <serial dev="/dev/ttyUSB1" baud="1500000" name="NanoPC T6" args="--imap lfcrlf"/>
+                    <!-- USB hubs: dev is built from the nesting, e.g. the first one below is
+                         /dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.4.2:1.0-port0 -->
+                    <usb controller="platform-xhci-hcd.0.auto">
+                        <hub port="1" name="desk hub">
+                            <hub port="4">
+                                <serial port="2" baud="1500000" name="Rock 5B"/>
+                                <serial port="3" baud="115200">
+                                    <host name="ODROID HC4" ip="192.0.2.21"/>
+                                </serial>
+                            </hub>
+                        </hub>
+                        <serial port="2" baud="921600" name="Radxa NIO"/>
+                    </usb>
 
                     <!-- reached using the Laptop as a bastion -->
                     <host name="VM in Laptop" ip="10.0.0.5">
